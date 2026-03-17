@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lab: Typographic Weight</title>
+    <style>
+        /* CSS resets and base tokens */
+        :root {
+            --bg-color: #0d0d0d;
+            --text-color: #ececec;
+            --accent-color: #555;
+            --track-color: #222;
+            --font-size: clamp(6rem, 15vw, 15rem);
+            --stagger-delay: 0.05;
+        }
+
+        @font-face {
+            font-family: 'Knotline';
+            src: url('./Knotline-Regular.ttf') format('truetype');
+            font-weight: 100 900;
+            font-display: block;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            cursor: none; /* Custom cursor */
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Knotline', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Container for the text to hold fixed height and prevent layout shift */
+        .stage {
+            height: calc(var(--font-size) * 1.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 8vh;
+            /* contain layout to isolate repaints during font variations */
+            contain: layout paint; 
+        }
+
+        h1 {
+            font-size: var(--font-size);
+            font-weight: 100;
+            font-variation-settings: 'wght' 100;
+            line-height: 1;
+            letter-spacing: -0.02em;
+            display: flex;
+        }
+
+        .char {
+            display: inline-block;
+            transform-origin: bottom center;
+            will-change: font-variation-settings;
+        }
+
+        /* Custom Slider UI */
+        .interaction-area {
+            width: 100%;
+            max-width: 600px;
+            padding: 0 2rem;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .slider-label {
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 0.75rem;
+            color: #888;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            margin-bottom: 2rem;
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+        }
+
+        .slider-label span {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .slider-container {
+            width: 100%;
+            height: 48px; /* good touch target */
+            display: flex;
+            align-items: center;
+            position: relative;
+        }
+
+        .slider-track {
+            width: 100%;
+            height: 2px;
+            background: var(--track-color);
+            position: relative;
+        }
+
+        .slider-fill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            background: var(--text-color);
+            transform-origin: left;
+            transform: scaleX(0);
+        }
+
+        .slider-thumb {
+            position: absolute;
+            top: 50%;
+            left: 0;
+            width: 16px;
+            height: 16px;
+            background: var(--text-color);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+
+        /* Custom Cursor */
+        #cursor-dot {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 8px;
+            height: 8px;
+            background: var(--text-color);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate(-50%, -50%);
+            mix-blend-mode: difference;
+        }
+
+        #cursor-ring {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 40px;
+            height: 40px;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 9998;
+            transform: translate(-50%, -50%);
+            transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1), 
+                        height 0.3s cubic-bezier(0.16, 1, 0.3, 1), 
+                        background 0.3s cubic-bezier(0.16, 1, 0.3, 1), 
+                        border-color 0.3s ease;
+        }
+
+        .hover-state #cursor-ring {
+            width: 64px;
+            height: 64px;
+            background: rgba(255, 255, 255, 0.05);
+            border-color: rgba(255, 255, 255, 0.8);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="cursor-dot"></div>
+    <div id="cursor-ring"></div>
+
+    <div class="stage">
+        <h1 id="title" aria-label="Knotline"></h1>
+    </div>
+
+    <div class="interaction-area">
+        <div class="slider-label">
+            <span>Light</span>
+            <span>Weight: <span id="weight-readout">0.00</span></span>
+            <span>Bold</span>
+        </div>
+        
+        <div class="slider-container" id="slider" role="slider" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" tabindex="0">
+            <div class="slider-track">
+                <div class="slider-fill" id="slider-fill"></div>
+            </div>
+            <div class="slider-thumb" id="slider-thumb"></div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Typographic Weight Interactive Experience
+         * Designed with Senior Frontend Engineer principles.
+         * Highlights: Staggered variable font axis updating, custom lerp physics, custom pointer.
+         */
+
+        const State = {
+            targetWeightNormalized: 0, // 0 to 1
+            currentWeightNormalized: 0,
+            characters: [],
+            isDragging: false,
+            pointer: { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+            ringPos: { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+        };
+
+        // DOM Elements
+        const DOM = {
+            title: document.getElementById('title'),
+            slider: document.getElementById('slider'),
+            thumb: document.getElementById('slider-thumb'),
+            fill: document.getElementById('slider-fill'),
+            readout: document.getElementById('weight-readout'),
+            cursorDot: document.getElementById('cursor-dot'),
+            cursorRing: document.getElementById('cursor-ring')
+        };
+
+        const WORD = "Knotline";
+        const MIN_WGHT = 100;
+        const MAX_WGHT = 900;
+        const LERP_FACTOR = 0.08; // Butter smooth spring feel
+
+        function init() {
+            // Split text to characters
+            DOM.title.innerHTML = '';
+            WORD.split('').forEach(char => {
+                const span = document.createElement('span');
+                span.className = 'char';
+                span.textContent = char;
+                // Pre-set
+                span.style.fontVariationSettings = `'wght' ${MIN_WGHT}`;
+                DOM.title.appendChild(span);
+                State.characters.push({
+                    el: span,
+                    currentWght: MIN_WGHT
+                });
+            });
+
+            bindEvents();
+            requestAnimationFrame(tick);
+        }
+
+        function bindEvents() {
+            // Slider bounds & interaction
+            const updateSliderFromEvent = (e) => {
+                const rect = DOM.slider.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                let pct = (clientX - rect.left) / rect.width;
+                pct = Math.max(0, Math.min(1, pct));
+                State.targetWeightNormalized = pct;
+                DOM.slider.setAttribute('aria-valuenow', pct.toFixed(2));
+            };
+
+            DOM.slider.addEventListener('mousedown', (e) => {
+                State.isDragging = true;
+                updateSliderFromEvent(e);
+            });
+            window.addEventListener('mousemove', (e) => {
+                State.pointer.x = e.clientX;
+                State.pointer.y = e.clientY;
+                if (State.isDragging) {
+                    updateSliderFromEvent(e);
+                }
+            });
+            window.addEventListener('mouseup', () => {
+                State.isDragging = false;
+            });
+
+            // Touch
+            DOM.slider.addEventListener('touchstart', (e) => {
+                State.isDragging = true;
+                updateSliderFromEvent(e);
+            }, {passive: true});
+            window.addEventListener('touchmove', (e) => {
+                if (e.touches.length > 0) {
+                    State.pointer.x = e.touches[0].clientX;
+                    State.pointer.y = e.touches[0].clientY;
+                }
+                if (State.isDragging) updateSliderFromEvent(e);
+            }, {passive: true});
+            window.addEventListener('touchend', () => State.isDragging = false);
+
+            // Hover effects
+            DOM.slider.addEventListener('mouseenter', () => document.body.classList.add('hover-state'));
+            DOM.slider.addEventListener('mouseleave', () => {
+                if(!State.isDragging) document.body.classList.remove('hover-state');
+            });
+            window.addEventListener('mouseup', () => document.body.classList.remove('hover-state'));
+        }
+
+        // Linear interpolation helper
+        const lerp = (start, end, amt) => (1 - amt) * start + amt * end;
+
+        function tick() {
+            // 1. Update overall virtual weight
+            State.currentWeightNormalized = lerp(State.currentWeightNormalized, State.targetWeightNormalized, LERP_FACTOR);
+            
+            // 2. Map virtual weight to standard 100-900 typography range
+            const targetWght = MIN_WGHT + (State.currentWeightNormalized * (MAX_WGHT - MIN_WGHT));
+
+            // 3. Staggered update per character for a fluid cascade effect
+            State.characters.forEach((charData, index) => {
+                // Determine a slight offset target based on index to create the wave
+                // Farther characters trail behind slightly based on difference
+                const delayFactor = Math.abs(index * 0.05); 
+                
+                // We fake the wave by slowing the lerp per char
+                const charLerpValue = Math.max(0.04, LERP_FACTOR - (index * 0.005));
+                charData.currentWght = lerp(charData.currentWght, targetWght, charLerpValue);
+
+                // Optimization: Only update DOM if change is significant (> 1 unit)
+                if (Math.abs(targetWght - charData.currentWght) > 0.5 || Math.abs(charData.currentWght - parseFloat(charData.el.style.getPropertyValue('--wght') || 100)) > 1) {
+                    const roundedWght = Math.round(charData.currentWght);
+                    charData.el.style.fontVariationSettings = `'wght' ${roundedWght}`;
+                    charData.el.style.fontWeight = roundedWght; // fallback
+                    charData.el.style.setProperty('--wght', roundedWght);
+                }
+            });
+
+            // 4. Update UI
+            DOM.fill.style.transform = `scaleX(${State.currentWeightNormalized})`;
+            DOM.thumb.style.left = `${State.currentWeightNormalized * 100}%`;
+            
+            // Avoid DOM layout thrashing, just update textContent
+            const displayVal = State.targetWeightNormalized.toFixed(2);
+            if(DOM.readout.textContent !== displayVal) {
+                DOM.readout.textContent = displayVal;
+            }
+
+            // 5. Custom Cursor updates
+            DOM.cursorDot.style.transform = `translate(calc(${State.pointer.x}px - 50%), calc(${State.pointer.y}px - 50%))`;
+            
+            // Cursor ring physics (slightly slower to follow)
+            State.ringPos.x = lerp(State.ringPos.x, State.pointer.x, 0.15);
+            State.ringPos.y = lerp(State.ringPos.y, State.pointer.y, 0.15);
+            DOM.cursorRing.style.transform = `translate(calc(${State.ringPos.x}px - 50%), calc(${State.ringPos.y}px - 50%))`;
+
+            requestAnimationFrame(tick);
+        }
+
+        init();
+    </script>
+</body>
+</html>

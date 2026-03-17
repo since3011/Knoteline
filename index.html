@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knotline Kinetic Typolab</title>
+    <style>
+        :root {
+            --bg-color: #ffffff;
+            --text-color: #1a1a1a;
+            --margin-size: 8vw;
+            /* 상단, 하단, 좌우 모두 동일하게 적용 */
+            --base-font-size: clamp(2.5rem, 8vw, 8rem);
+            --dynamic-scale: 1;
+            --jump-distance: -8vh;
+        }
+
+        @font-face {
+            font-family: 'Knotline';
+            src: url('./Knotline-Regular.ttf') format('truetype');
+            font-weight: normal;
+            font-display: block;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            font-family: 'Knotline', sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            color: var(--text-color);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* 사방 마진 시스템: 상단 마진을 좌측과 동일하게 보정 */
+        .stage {
+            position: relative;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: var(--margin-size);
+            overflow: hidden;
+        }
+
+        #textEl {
+            width: 100%;
+            height: 100%;
+            /* 상단부터 꽉 채우기 위해 정렬 변경 */
+            display: flex;
+            flex-wrap: wrap;
+            align-content: flex-start;
+            justify-content: flex-start;
+            font-size: calc(var(--base-font-size) * var(--dynamic-scale));
+            line-height: 1.1;
+            word-break: break-word;
+            transition: font-size 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            will-change: font-size;
+        }
+
+        .word-wrapper {
+            display: flex;
+            flex-wrap: nowrap;
+            white-space: pre;
+        }
+
+        .char-inner {
+            display: inline-block;
+            will-change: transform;
+            animation: organicFloat var(--float-duration, 3s) ease-in-out infinite alternate;
+            animation-delay: var(--float-delay, 0s);
+        }
+
+        @keyframes organicFloat {
+            0% {
+                transform: translate(1px, 4px);
+            }
+
+            50% {
+                transform: translate(-2px, -2px);
+            }
+
+            100% {
+                transform: translate(2px, -4px);
+            }
+        }
+
+        .char-wrapper {
+            display: inline-flex;
+            will-change: transform;
+            transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            transform: translateY(var(--jump-y, 0px));
+        }
+
+        .cursor-group {
+            display: inline-flex;
+            align-items: center;
+            position: relative;
+        }
+
+        .cursor {
+            display: inline-block;
+            width: 3px;
+            height: 0.9em;
+            background-color: var(--text-color);
+            animation: blink 1s step-end infinite;
+        }
+
+        .placeholder {
+            position: absolute;
+            left: 10px;
+            color: rgba(0, 0, 0, 0.15);
+            font-family: 'Knotline', sans-serif;
+            font-size: 0.8em;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
+        @keyframes blink {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0;
+            }
+        }
+
+        .hidden-input {
+            position: absolute;
+            top: -9999px;
+            opacity: 0;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="stage" id="stage">
+        <div id="textEl">
+            <div class="cursor-group" id="cursorGroup">
+                <span class="cursor"></span>
+                <span class="placeholder" id="placeholder">Try Knotline</span>
+            </div>
+        </div>
+    </div>
+
+    <input type="text" id="typeInput" class="hidden-input" autofocus>
+
+    <script>
+        const colors = ['#bf33e2', '#33bc00', '#ffce00', '#ff2247', '#ff8f15', '#00b5b5', '#1fb0e8', '#ff0084'];
+        const input = document.getElementById('typeInput');
+        const display = document.getElementById('textEl');
+        const stage = document.getElementById('stage');
+        const placeholder = document.getElementById('placeholder');
+        const cursorGroup = document.getElementById('cursorGroup');
+
+        let store = "";
+        let colorIndex = 0;
+
+        /**
+         * 공간 최적화 스케일링: 마진 내 사각형 영역을 꽉 채우도록 함
+         */
+        function autoScale() {
+            const currentHeight = display.scrollHeight;
+            const stageRect = stage.getBoundingClientRect();
+            const margin = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--margin-size')) * (window.innerWidth / 100);
+
+            const availableHeight = stageRect.height - (margin * 2);
+
+            // 텍스트가 마진 경계에 도달하면 폰트 크기를 줄여서 빈 공간을 채우도록 유도
+            if (currentHeight > availableHeight) {
+                const ratio = availableHeight / currentHeight;
+                // 축소 시 단어들이 윗줄의 빈 공간으로 올라가며 전체를 채우게 됨
+                document.documentElement.style.setProperty('--dynamic-scale', Math.max(0.15, ratio * 0.98));
+            }
+        }
+
+        function addCharacter(char) {
+            if (store.length === 0) placeholder.style.display = 'none';
+            store += char;
+
+            const isSpace = char === ' ';
+            const wordWrappers = display.querySelectorAll('.word-wrapper');
+            let targetWord = wordWrappers[wordWrappers.length - 1];
+
+            // 새로운 단어 생성 조건 (첫 입력, 공백 입력, 혹은 공백 뒤 첫 글자)
+            if (!targetWord || isSpace || store[store.length - 2] === ' ') {
+                targetWord = document.createElement('span');
+                targetWord.className = 'word-wrapper';
+                display.insertBefore(targetWord, cursorGroup);
+            }
+
+            const wrap = document.createElement('span');
+            wrap.className = 'char-wrapper';
+            const inner = document.createElement('span');
+            inner.className = 'char-inner';
+
+            inner.textContent = isSpace ? '\u00A0' : char;
+            if (!isSpace) {
+                inner.style.color = colors[colorIndex % colors.length];
+                colorIndex++;
+            }
+
+            const duration = (2.5 + Math.random() * 2).toFixed(2);
+            const delay = (Math.random() * -5).toFixed(2);
+            inner.style.setProperty('--float-duration', `${duration}s`);
+            inner.style.setProperty('--float-delay', `${delay}s`);
+
+            wrap.appendChild(inner);
+            targetWord.appendChild(wrap);
+
+            // 점프 애니메이션
+            wrap.style.setProperty('--jump-y', 'var(--jump-distance)');
+            setTimeout(() => wrap.style.setProperty('--jump-y', '0px'), 50);
+
+            requestAnimationFrame(autoScale);
+        }
+
+        function handleBackspace() {
+            if (store.length === 0) return;
+
+            const charWrappers = display.querySelectorAll('.char-wrapper');
+            const lastChar = charWrappers[charWrappers.length - 1];
+            if (lastChar) {
+                const parent = lastChar.parentElement;
+                lastChar.remove();
+                if (parent.children.length === 0) parent.remove();
+            }
+
+            if (!store.endsWith(' ')) colorIndex--;
+            store = store.slice(0, -1);
+            if (store.length === 0) {
+                placeholder.style.display = 'block';
+                document.documentElement.style.setProperty('--dynamic-scale', 1);
+            }
+
+            requestAnimationFrame(autoScale);
+        }
+
+        input.addEventListener('keydown', (e) => {
+            if (e.code === 'Backspace') handleBackspace();
+            else if (e.code === 'Space') { e.preventDefault(); addCharacter(' '); }
+            else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+                addCharacter(e.key);
+            }
+        });
+
+        document.addEventListener('click', () => input.focus());
+        window.addEventListener('resize', autoScale);
+        window.addEventListener('load', () => input.focus());
+    </script>
+</body>
+
+</html>
